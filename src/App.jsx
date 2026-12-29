@@ -162,9 +162,13 @@ export default function App() {
 
         setRoom(nextRoom);
       },
-      () => {
+      (err) => {
+        const detail = err?.code || err?.message || 'Bilinmeyen bağlantı hatası';
+        console.error('[Elit Akademi] Firebase abonelik hatası:', err);
         setGlobalError(
-          'Veritabanına bağlanılamadı. Lütfen src/firebase.js yapılandırmanızı ve internet bağlantınızı kontrol edin.'
+          detail.includes('PERMISSION_DENIED')
+            ? 'Firebase izin hatası (PERMISSION_DENIED): Realtime Database kurallarında okuma/yazma iznini kontrol edin.'
+            : `Firebase veritabanına bağlanılamadı (${detail}). Lütfen firebaseConfig ve internet bağlantınızı kontrol edin.`
         );
       }
     );
