@@ -12,24 +12,52 @@ Kahoot mantığında çalışan, mobil öncelikli (mobile-first), gerçek zamanl
 - **20 Hazır Soru + Özel Soru Editörü**: Tarih, coğrafya, bilim & teknoloji, kültür & sanat, spor ve yılbaşı kültürünü kapsayan 20 gömülü soru; ayrıca lobideki **Özel Soru Ekle** sekmesinden dershaneye veya hocalara özel sorular ekleme, düzenleme, sıralama ve silme.
 - **Kurucu Kontrolleri & Podyum**: Oyuncu çıkarma (Kick), otomatik cevap açılma, şık dağılım yüzdeleri, İlk 5 / İlk 10 canlı sıralama ve Yılbaşı konfetili (`canvas-confetti`) 1., 2., 3. podyumu.
 
-## Kurulum ve Çalıştırma
+## Cloudflare Üzerinde Yayınlama
+
+Proje hem **Cloudflare Workers (Static Assets)** hem de **Cloudflare Pages** ile doğrudan çalışacak şekilde yapılandırılmıştır (`wrangler.jsonc` + `public/_headers`).
+
+### Seçenek 1: Cloudflare Workers (Önerilen — GitHub Entegrasyonu)
+1. [Cloudflare Dashboard](https://dash.cloudflare.com) → **Workers & Pages** → **Create** → **Continue with GitHub** yolunu izleyin ve bu repoyu seçin.
+2. Build ayarlarını şu şekilde doğrulayın:
+   - **Build command**: `npm run build`
+   - **Deploy command**: `npx wrangler deploy`
+3. (İsteğe bağlı) **Settings → Build → Variables and secrets** bölümüne `.env.example` içindeki `VITE_FIREBASE_*` değişkenlerini ekleyin (ya da doğrudan `src/firebase.js` dosyasını düzenleyin).
+4. **Save and Deploy** butonuna tıklayın. `wrangler.jsonc` otomatik olarak `./dist` klasörünü SPA yönlendirmesi (`single-page-application`) ile yayınlar.
+
+### Seçenek 2: Cloudflare Pages (GitHub Entegrasyonu)
+1. **Workers & Pages** → **Create** → **Pages** → **Connect to Git** ile bu repoyu seçin.
+2. Build ayarları:
+   - **Framework preset**: `Vite`
+   - **Build command**: `npm run build`
+   - **Build output directory**: `dist`
+3. Ortam değişkenleri (Environment Variables) kısmına `.env.example` içindeki `VITE_FIREBASE_*` değerlerini ekleyip **Save and Deploy** deyin.
+
+### Seçenek 3: CLI ile Tek Komutta Yayınlama (Wrangler)
+```bash
+npm install
+npx wrangler login
+npm run deploy
+```
+
+## Yerel Geliştirme
 
 ```bash
 npm install
 npm run dev
 ```
 
-Üretim derlemesi ve sunucu:
+Cloudflare Workers ortamında yerel önizleme için:
 
 ```bash
-npm run build
-npm start
+npm run cf:dev
 ```
 
 ## Firebase Realtime Database Yapılandırması
 
-Çoklu cihaz (telefon/bilgisayar) senkronizasyonu için [src/firebase.js](src/firebase.js) dosyasındaki `firebaseConfig` alanlarını kendi Firebase projenizin bilgileriyle doldurun (veya `.env` üzerinden `VITE_FIREBASE_*` değişkenlerini tanımlayın).
+Çoklu cihaz (telefon/bilgisayar) senkronizasyonu için:
+- Ya [src/firebase.js](src/firebase.js) dosyasındaki `firebaseConfig` alanlarını kendi Firebase projenizin bilgileriyle doldurun,
+- Ya da `.env.example` dosyasındaki `VITE_FIREBASE_*` değişkenlerini Cloudflare ortam değişkenlerine / yerel `.env` dosyanıza ekleyin.
 
 Örnek Realtime Database güvenlik kuralları [database.rules.json](database.rules.json) dosyasında yer alır.
 
-> **Not:** `src/firebase.js` yapılandırılmadan önce de uygulamayı hemen test edebilirsiniz; aynı tarayıcıdaki sekmeler arasında çalışan yerel test modu otomatik olarak aktif olur.
+> **Not:** Firebase yapılandırılmadan önce de uygulamayı hemen test edebilirsiniz; aynı tarayıcıdaki sekmeler arasında çalışan yerel test modu otomatik olarak aktif olur.

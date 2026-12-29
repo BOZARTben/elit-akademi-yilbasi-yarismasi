@@ -8,4 +8,16 @@ export default defineConfig({
     port: 5173,
     host: true,
   },
+  build: {
+    outDir: 'dist',
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          'react-vendor': ['react', 'react-dom'],
+          firebase: ['firebase/app', 'firebase/database'],
+          'ui-vendor': ['lucide-react', 'canvas-confetti'],
+        },
+      },
+    },
+  },
 });
