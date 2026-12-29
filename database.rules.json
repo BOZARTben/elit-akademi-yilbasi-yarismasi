@@ -1,0 +1,23 @@
+{
+  "rules": {
+    "rooms": {
+      "$roomCode": {
+        ".read": true,
+        ".write": true,
+        "status": {
+          ".validate": "newData.val() === 'lobby' || newData.val() === 'question' || newData.val() === 'leaderboard' || newData.val() === 'finished'"
+        },
+        "players": {
+          "$playerId": {
+            "name": {
+              ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 32"
+            },
+            "score": {
+              ".validate": "newData.isNumber() && newData.val() >= 0"
+            }
+          }
+        }
+      }
+    }
+  }
+}
