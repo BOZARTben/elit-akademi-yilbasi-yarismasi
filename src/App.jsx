@@ -172,6 +172,11 @@ export default function App() {
     return () => unsubscribe();
   }, [activeSession, playerId]);
 
+  // Ekran veya soru değiştiğinde sayfayı en üste al (mobilde yarım kaydırılmış açılmasını önler)
+  useEffect(() => {
+    window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+  }, [room?.status, room?.currentQuestionIndex, Boolean(activeSession)]);
+
   const handleCreateRoom = useCallback(
     async (hostName) => {
       setGlobalError('');
