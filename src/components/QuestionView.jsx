@@ -14,7 +14,7 @@ import {
   Lightbulb,
 } from 'lucide-react';
 import { OPTION_THEMES, getCategoryStyle } from '../data/defaultQuestions';
-import { getSyncedNow, scheduleDemoBotAnswers } from '../services/roomService';
+import { getSyncedNow } from '../services/roomService';
 import {
   playClickSound,
   playCorrectSound,
@@ -81,12 +81,6 @@ export default function QuestionView({
     autoRevealTriggeredRef.current = -1;
     prevRevealedRef.current = Boolean(room.questionReveal);
   }, [qIndex, room.questionStartedAt]);
-
-  // Yerel Test Modunda (bot varsa) otomatik bot cevaplarını planla
-  useEffect(() => {
-    if (!isHost || revealed) return undefined;
-    return scheduleDemoBotAnswers(room.roomCode, qIndex, room);
-  }, [isHost, revealed, room.roomCode, qIndex, room.questionStartedAt]);
 
   // Geri sayım zamanlayıcısı (senkronize sunucu zamanına göre)
   useEffect(() => {

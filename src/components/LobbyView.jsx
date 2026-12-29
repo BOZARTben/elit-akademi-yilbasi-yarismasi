@@ -9,12 +9,8 @@ import {
   Share2,
   Clock,
   Sparkles,
-  Bot,
-  ExternalLink,
-  Info,
 } from 'lucide-react';
 import { getInitials, getInviteLink } from '../utils/identity';
-import { isFirebaseConfigured } from '../firebase';
 import QuestionEditor from './QuestionEditor';
 
 export default function LobbyView({
@@ -25,7 +21,6 @@ export default function LobbyView({
   onKickPlayer,
   onSaveQuestions,
   onUpdateDuration,
-  onAddDemoPlayers,
 }) {
   const [activeTab, setActiveTab] = useState('lobby'); // 'lobby' | 'questions'
   const [copiedLink, setCopiedLink] = useState(false);
@@ -318,42 +313,6 @@ export default function LobbyView({
               </div>
             </div>
           </section>
-
-          {/* Yerel Test Modu Yardımcı Çubuğu (Yalnızca src/firebase.js henüz doldurulmadıysa) */}
-          {!isFirebaseConfigured && (
-            <div className="flex flex-col gap-3 rounded-2xl border border-[#F59E0B]/30 bg-[#F59E0B]/10 p-3.5 text-xs text-amber-100 sm:flex-row sm:items-center sm:justify-between sm:px-4 sm:py-3">
-              <div className="flex items-start gap-2">
-                <Info className="mt-0.5 h-4 w-4 shrink-0 text-[#F59E0B]" />
-                <span>
-                  <strong>Yerel Test Modu aktif:</strong> Farklı cihazlardan (telefonlardan) bağlanmak için{' '}
-                  <code className="rounded bg-black/35 px-1.5 py-0.5 font-mono text-[#FDE68A]">
-                    src/firebase.js
-                  </code>{' '}
-                  dosyasını doldurun. Hemen test etmek için yeni sekme açabilir veya test oyuncusu ekleyebilirsiniz.
-                </span>
-              </div>
-              <div className="grid grid-cols-2 gap-2 sm:flex sm:shrink-0 sm:items-center">
-                <button
-                  id="add-demo-bots-btn"
-                  type="button"
-                  onClick={onAddDemoPlayers}
-                  className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl border border-[#F59E0B]/40 bg-[#F59E0B]/20 px-3 py-1.5 text-xs font-bold text-[#FDE68A] transition hover:bg-[#F59E0B]/30"
-                >
-                  <Bot className="h-3.5 w-3.5 shrink-0" />
-                  +3 Bot Ekle
-                </button>
-                <a
-                  href={`${inviteLink}&asPlayer=1`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl border border-white/15 bg-white/10 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-white/20"
-                >
-                  <ExternalLink className="h-3.5 w-3.5 shrink-0" />
-                  Yeni Sekme
-                </a>
-              </div>
-            </div>
-          )}
 
           {/* Canlı Katılımcı Listesi (Kick Yetkili) */}
           <section className="notebook-card rounded-3xl border border-white/12 p-4 sm:p-6">

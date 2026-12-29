@@ -17,7 +17,6 @@ import {
   setUrlRoomCode,
 } from './utils/identity';
 import {
-  addDemoPlayers,
   createRoom,
   finishGame,
   getRoomOnce,
@@ -33,6 +32,11 @@ import {
   updateDefaultDuration,
   updateRoomQuestions,
 } from './services/roomService';
+import {
+  firebaseInitError,
+  firebaseMissingFields,
+  isFirebaseConfigured,
+} from './firebase';
 
 export default function App() {
   const playerId = useMemo(() => getOrCreatePlayerId(), []);
@@ -226,6 +230,11 @@ export default function App() {
 
   const isHost = activeSession?.role === 'host' && room?.hostId === playerId;
   const currentRoomCode = activeSession?.roomCode || '';
+  const firebaseConfigNotice = !isFirebaseConfigured
+    ? firebaseInitError
+      ? `Firebase başlatılamadı: ${firebaseInitError}`
+      : `Firebase bağlantısı henüz ayarlanmadı (eksik: ${firebaseMissingFields.join(', ')}). Cloudflare > Settings > Build > Variables bölümüne VITE_FIREBASE_* değerlerini ekleyip yeniden deploy edin.`
+    : '';
 
   return (
     <div className="relative min-h-[100dvh] bg-[#0B0D11] text-slate-50">
@@ -260,7 +269,7 @@ export default function App() {
           onCreateRoom={handleCreateRoom}
           onJoinRoom={handleJoinRoom}
           onClearInviteCode={handleClearInviteCode}
-          externalError={globalError}
+          externalError={globalError || firebaseConfigNotice}
         />
       ) : room.status === 'lobby' ? (
         <LobbyView
@@ -271,7 +280,6 @@ export default function App() {
           onKickPlayer={(targetId) => kickPlayer(room.roomCode, targetId)}
           onSaveQuestions={(questions) => updateRoomQuestions(room.roomCode, questions)}
           onUpdateDuration={(sec) => updateDefaultDuration(room.roomCode, sec)}
-          onAddDemoPlayers={() => addDemoPlayers(room.roomCode)}
         />
       ) : room.status === 'question' ? (
         <QuestionView

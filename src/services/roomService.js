@@ -7,9 +7,31 @@ import {
   onValue,
   runTransaction,
 } from 'firebase/database';
-import { database, isFirebaseConfigured } from '../firebase';
+import {
+  database,
+  isFirebaseConfigured,
+  firebaseInitError,
+  firebaseMissingFields,
+} from '../firebase';
 import { generateRoomCode, normalizeRoomCode, pickAvatarColor } from '../utils/identity';
 import { createDefaultQuestions } from '../data/defaultQuestions';
+
+// ============================================================================
+// Firebase Bağlantı Kontrolü (Tüm veriler %100 Firebase RTDB üzerinde tutulur)
+// ============================================================================
+function requireDatabase() {
+  if (!isFirebaseConfigured || !database) {
+    if (firebaseInitError) {
+      throw new Error(`Firebase başlatılamadı: ${firebaseInitError}`);
+    }
+    const missing =
+      firebaseMissingFields.length > 0 ? firebaseMissingFields.join(', ') : 'firebaseConfig';
+    throw new Error(
+      `Firebase yapılandırması eksik (${missing}). Cloudflare > Settings > Build > Variables bölümüne veya src/firebase.js dosyasına ekleyin.`
+    );
+  }
+  return database;
+}
 
 // ============================================================================
 // Zaman Senkronizasyonu (.info/serverTimeOffset)
@@ -32,88 +54,6 @@ if (isFirebaseConfigured && database) {
 
 export function getSyncedNow() {
   return Date.now() + serverTimeOffset;
-}
-
-// ============================================================================
-// Yerel Çoklu-Sekme Senkronizasyon Motoru (Firebase config boşken otomatik aktif)
-// ============================================================================
-const LOCAL_ROOMS_KEY = 'elit_akademi_local_rooms_v1';
-const CHANNEL_NAME = 'elit_akademi_quiz_sync_v1';
-const localSubscribers = new Map();
-let broadcastChannel = null;
-
-function ensureLocalChannel() {
-  if (typeof window === 'undefined') return;
-  if (!broadcastChannel && typeof BroadcastChannel !== 'undefined') {
-    broadcastChannel = new BroadcastChannel(CHANNEL_NAME);
-    broadcastChannel.onmessage = (event) => {
-      const code = event?.data?.roomCode;
-      if (code) notifyLocalSubscribers(code);
-    };
-  }
-}
-
-if (typeof window !== 'undefined' && !isFirebaseConfigured) {
-  ensureLocalChannel();
-  window.addEventListener('storage', (event) => {
-    if (event.key === LOCAL_ROOMS_KEY) {
-      localSubscribers.forEach((_, code) => notifyLocalSubscribers(code));
-    }
-  });
-}
-
-function readLocalRooms() {
-  try {
-    const raw = localStorage.getItem(LOCAL_ROOMS_KEY);
-    return raw ? JSON.parse(raw) : {};
-  } catch {
-    return {};
-  }
-}
-
-function writeLocalRooms(rooms, changedCode) {
-  try {
-    localStorage.setItem(LOCAL_ROOMS_KEY, JSON.stringify(rooms));
-  } catch {
-    // storage quota ignored
-  }
-  if (changedCode) {
-    notifyLocalSubscribers(changedCode);
-    ensureLocalChannel();
-    if (broadcastChannel) {
-      broadcastChannel.postMessage({ roomCode: changedCode, ts: Date.now() });
-    }
-  }
-}
-
-function notifyLocalSubscribers(roomCode) {
-  const code = normalizeRoomCode(roomCode);
-  const listeners = localSubscribers.get(code);
-  if (!listeners || listeners.size === 0) return;
-  const rooms = readLocalRooms();
-  const data = rooms[code] ? structuredClone(rooms[code]) : null;
-  listeners.forEach((cb) => {
-    try {
-      cb(data);
-    } catch {
-      // ignore subscriber error
-    }
-  });
-}
-
-function mutateLocalRoom(roomCode, updater) {
-  const code = normalizeRoomCode(roomCode);
-  const rooms = readLocalRooms();
-  const current = rooms[code] ? structuredClone(rooms[code]) : null;
-  const next = updater(current);
-  if (next === undefined) return current;
-  if (next === null) {
-    delete rooms[code];
-  } else {
-    rooms[code] = next;
-  }
-  writeLocalRooms(rooms, code);
-  return next;
 }
 
 // ============================================================================
@@ -157,19 +97,15 @@ export function normalizeRoomData(raw) {
 }
 
 // ============================================================================
-// Oda İşlemleri (rooms/{roomCode})
+// Oda İşlemleri (rooms/{roomCode}) — %100 Firebase Realtime Database
 // ============================================================================
 export async function getRoomOnce(roomCode) {
   const code = normalizeRoomCode(roomCode);
   if (!code) return null;
+  const db = requireDatabase();
 
-  if (isFirebaseConfigured && database) {
-    const snap = await get(ref(database, `rooms/${code}`));
-    return snap.exists() ? normalizeRoomData(snap.val()) : null;
-  }
-
-  const rooms = readLocalRooms();
-  return rooms[code] ? normalizeRoomData(structuredClone(rooms[code])) : null;
+  const snap = await get(ref(db, `rooms/${code}`));
+  return snap.exists() ? normalizeRoomData(snap.val()) : null;
 }
 
 export function subscribeRoom(roomCode, callback, onError) {
@@ -179,41 +115,30 @@ export function subscribeRoom(roomCode, callback, onError) {
     return () => {};
   }
 
-  if (isFirebaseConfigured && database) {
-    const roomRef = ref(database, `rooms/${code}`);
-    const unsub = onValue(
-      roomRef,
-      (snap) => {
-        callback(snap.exists() ? normalizeRoomData(snap.val()) : null);
-      },
-      (err) => {
-        if (onError) onError(err);
-      }
-    );
-    return () => unsub();
+  let db;
+  try {
+    db = requireDatabase();
+  } catch (err) {
+    if (onError) onError(err);
+    return () => {};
   }
 
-  if (!localSubscribers.has(code)) {
-    localSubscribers.set(code, new Set());
-  }
-  localSubscribers.get(code).add(callback);
-
-  // İlk değeri hemen ilet
-  const rooms = readLocalRooms();
-  callback(rooms[code] ? normalizeRoomData(structuredClone(rooms[code])) : null);
-
-  return () => {
-    const setForCode = localSubscribers.get(code);
-    if (setForCode) {
-      setForCode.delete(callback);
-      if (setForCode.size === 0) {
-        localSubscribers.delete(code);
-      }
+  const roomRef = ref(db, `rooms/${code}`);
+  const unsub = onValue(
+    roomRef,
+    (snap) => {
+      callback(snap.exists() ? normalizeRoomData(snap.val()) : null);
+    },
+    (err) => {
+      if (onError) onError(err);
     }
-  };
+  );
+  return () => unsub();
 }
 
 export async function createRoom({ hostId, hostName = 'Oda Kurucusu' }) {
+  const db = requireDatabase();
+
   let code = generateRoomCode();
   for (let attempt = 0; attempt < 8; attempt += 1) {
     const existing = await getRoomOnce(code);
@@ -239,16 +164,12 @@ export async function createRoom({ hostId, hostName = 'Oda Kurucusu' }) {
     kickedPlayers: {},
   };
 
-  if (isFirebaseConfigured && database) {
-    await set(ref(database, `rooms/${code}`), roomData);
-  } else {
-    mutateLocalRoom(code, () => roomData);
-  }
-
+  await set(ref(db, `rooms/${code}`), roomData);
   return code;
 }
 
 export async function joinRoom({ roomCode, playerId, playerName }) {
+  const db = requireDatabase();
   const code = normalizeRoomCode(roomCode);
   const cleanName = String(playerName || '').trim().slice(0, 28);
   if (!code || code.length < 4) {
@@ -290,71 +211,39 @@ export async function joinRoom({ roomCode, playerId, playerName }) {
         lastQuestionIndex: -1,
       };
 
-  if (isFirebaseConfigured && database) {
-    await set(ref(database, `rooms/${code}/players/${playerId}`), playerPayload);
-  } else {
-    mutateLocalRoom(code, (current) => {
-      if (!current) return current;
-      current.players = current.players || {};
-      current.players[playerId] = playerPayload;
-      return current;
-    });
-  }
-
+  await set(ref(db, `rooms/${code}/players/${playerId}`), playerPayload);
   return code;
 }
 
 export async function kickPlayer(roomCode, targetPlayerId) {
+  const db = requireDatabase();
   const code = normalizeRoomCode(roomCode);
-  if (isFirebaseConfigured && database) {
-    await update(ref(database, `rooms/${code}`), {
-      [`players/${targetPlayerId}`]: null,
-      [`kickedPlayers/${targetPlayerId}`]: true,
-    });
-  } else {
-    mutateLocalRoom(code, (current) => {
-      if (!current) return current;
-      if (current.players) delete current.players[targetPlayerId];
-      current.kickedPlayers = current.kickedPlayers || {};
-      current.kickedPlayers[targetPlayerId] = true;
-      return current;
-    });
-  }
+  await update(ref(db, `rooms/${code}`), {
+    [`players/${targetPlayerId}`]: null,
+    [`kickedPlayers/${targetPlayerId}`]: true,
+  });
 }
 
 export async function updateRoomQuestions(roomCode, questions) {
+  const db = requireDatabase();
   const code = normalizeRoomCode(roomCode);
   if (!Array.isArray(questions) || questions.length === 0) return;
 
-  if (isFirebaseConfigured && database) {
-    await set(ref(database, `rooms/${code}/questions`), questions);
-  } else {
-    mutateLocalRoom(code, (current) => {
-      if (!current) return current;
-      current.questions = questions;
-      return current;
-    });
-  }
+  await set(ref(db, `rooms/${code}/questions`), questions);
 }
 
 export async function updateDefaultDuration(roomCode, seconds) {
+  const db = requireDatabase();
   const code = normalizeRoomCode(roomCode);
   const safeSeconds = Math.max(5, Math.min(60, Number(seconds) || 15));
 
-  if (isFirebaseConfigured && database) {
-    await update(ref(database, `rooms/${code}`), {
-      questionDuration: safeSeconds,
-    });
-  } else {
-    mutateLocalRoom(code, (current) => {
-      if (!current) return current;
-      current.questionDuration = safeSeconds;
-      return current;
-    });
-  }
+  await update(ref(db, `rooms/${code}`), {
+    questionDuration: safeSeconds,
+  });
 }
 
 export async function startGame(roomCode) {
+  const db = requireDatabase();
   const code = normalizeRoomCode(roomCode);
   const room = await getRoomOnce(code);
   if (!room || !room.questions || room.questions.length === 0) {
@@ -365,7 +254,7 @@ export async function startGame(roomCode) {
   const duration = Number(firstQuestion?.duration) || room.questionDuration || 15;
   const now = getSyncedNow();
 
-  const patch = {
+  await update(ref(db, `rooms/${code}`), {
     status: 'question',
     currentQuestionIndex: 0,
     questionStartedAt: now,
@@ -373,20 +262,7 @@ export async function startGame(roomCode) {
     questionReveal: false,
     activeQuestionDuration: duration,
     answers: null,
-  };
-
-  if (isFirebaseConfigured && database) {
-    await update(ref(database, `rooms/${code}`), patch);
-  } else {
-    mutateLocalRoom(code, (current) => {
-      if (!current) return current;
-      return {
-        ...current,
-        ...patch,
-        answers: {},
-      };
-    });
-  }
+  });
 }
 
 export async function submitAnswer({
@@ -395,6 +271,7 @@ export async function submitAnswer({
   playerId,
   optionIndex,
 }) {
+  const db = requireDatabase();
   const code = normalizeRoomCode(roomCode);
   const room = await getRoomOnce(code);
   if (!room) return null;
@@ -430,105 +307,61 @@ export async function submitAnswer({
     pointsEarned,
   };
 
-  if (isFirebaseConfigured && database) {
-    const answerRef = ref(database, `rooms/${code}/answers/${questionIndex}/${playerId}`);
-    const txResult = await runTransaction(answerRef, (current) => {
-      if (current !== null) return undefined; // Zaten cevaplanmış
-      return answerPayload;
-    });
-
-    if (!txResult.committed) {
-      return null;
-    }
-
-    const playerRef = ref(database, `rooms/${code}/players/${playerId}`);
-    await runTransaction(playerRef, (player) => {
-      if (!player) return player;
-      if (player.lastQuestionIndex === questionIndex) return player;
-      return {
-        ...player,
-        score: (Number(player.score) || 0) + pointsEarned,
-        correctCount: (Number(player.correctCount) || 0) + (isCorrect ? 1 : 0),
-        streak: isCorrect ? (Number(player.streak) || 0) + 1 : 0,
-        lastDelta: pointsEarned,
-        lastBasePoints: basePoints,
-        lastSpeedBonus: speedBonus,
-        lastCorrect: isCorrect,
-        lastQuestionIndex: questionIndex,
-      };
-    });
-
+  const answerRef = ref(db, `rooms/${code}/answers/${questionIndex}/${playerId}`);
+  const txResult = await runTransaction(answerRef, (current) => {
+    if (current !== null) return undefined; // Zaten cevaplanmış
     return answerPayload;
-  }
-
-  let accepted = false;
-  mutateLocalRoom(code, (current) => {
-    if (!current || current.status !== 'question' || current.questionReveal) return undefined;
-    current.answers = current.answers || {};
-    current.answers[questionIndex] = current.answers[questionIndex] || {};
-    if (current.answers[questionIndex][playerId]) return undefined;
-
-    current.answers[questionIndex][playerId] = answerPayload;
-    const player = current.players?.[playerId];
-    if (player && player.lastQuestionIndex !== questionIndex) {
-      player.score = (Number(player.score) || 0) + pointsEarned;
-      player.correctCount = (Number(player.correctCount) || 0) + (isCorrect ? 1 : 0);
-      player.streak = isCorrect ? (Number(player.streak) || 0) + 1 : 0;
-      player.lastDelta = pointsEarned;
-      player.lastBasePoints = basePoints;
-      player.lastSpeedBonus = speedBonus;
-      player.lastCorrect = isCorrect;
-      player.lastQuestionIndex = questionIndex;
-    }
-    accepted = true;
-    return current;
   });
 
-  return accepted ? answerPayload : null;
+  if (!txResult.committed) {
+    return null;
+  }
+
+  const playerRef = ref(db, `rooms/${code}/players/${playerId}`);
+  await runTransaction(playerRef, (player) => {
+    if (!player) return player;
+    if (player.lastQuestionIndex === questionIndex) return player;
+    return {
+      ...player,
+      score: (Number(player.score) || 0) + pointsEarned,
+      correctCount: (Number(player.correctCount) || 0) + (isCorrect ? 1 : 0),
+      streak: isCorrect ? (Number(player.streak) || 0) + 1 : 0,
+      lastDelta: pointsEarned,
+      lastBasePoints: basePoints,
+      lastSpeedBonus: speedBonus,
+      lastCorrect: isCorrect,
+      lastQuestionIndex: questionIndex,
+    };
+  });
+
+  return answerPayload;
 }
 
 export async function revealQuestion(roomCode) {
+  const db = requireDatabase();
   const code = normalizeRoomCode(roomCode);
   const now = getSyncedNow();
 
-  if (isFirebaseConfigured && database) {
-    await update(ref(database, `rooms/${code}`), {
-      questionReveal: true,
-      questionEndedAt: now,
-    });
-  } else {
-    mutateLocalRoom(code, (current) => {
-      if (!current || current.status !== 'question') return undefined;
-      if (current.questionReveal) return undefined;
-      current.questionReveal = true;
-      current.questionEndedAt = now;
-      return current;
-    });
-  }
+  await update(ref(db, `rooms/${code}`), {
+    questionReveal: true,
+    questionEndedAt: now,
+  });
 }
 
 export async function showLeaderboard(roomCode) {
+  const db = requireDatabase();
   const code = normalizeRoomCode(roomCode);
   const now = getSyncedNow();
 
-  if (isFirebaseConfigured && database) {
-    await update(ref(database, `rooms/${code}`), {
-      status: 'leaderboard',
-      questionReveal: true,
-      questionEndedAt: now,
-    });
-  } else {
-    mutateLocalRoom(code, (current) => {
-      if (!current) return undefined;
-      current.status = 'leaderboard';
-      current.questionReveal = true;
-      current.questionEndedAt = current.questionEndedAt || now;
-      return current;
-    });
-  }
+  await update(ref(db, `rooms/${code}`), {
+    status: 'leaderboard',
+    questionReveal: true,
+    questionEndedAt: now,
+  });
 }
 
 export async function nextQuestion(roomCode) {
+  const db = requireDatabase();
   const code = normalizeRoomCode(roomCode);
   const room = await getRoomOnce(code);
   if (!room) return;
@@ -543,50 +376,30 @@ export async function nextQuestion(roomCode) {
   const duration = Number(nextQ?.duration) || room.questionDuration || 15;
   const now = getSyncedNow();
 
-  const patch = {
+  await update(ref(db, `rooms/${code}`), {
     status: 'question',
     currentQuestionIndex: nextIdx,
     questionStartedAt: now,
     questionEndedAt: null,
     questionReveal: false,
     activeQuestionDuration: duration,
-  };
-
-  if (isFirebaseConfigured && database) {
-    await update(ref(database, `rooms/${code}`), patch);
-  } else {
-    mutateLocalRoom(code, (current) => {
-      if (!current) return undefined;
-      return {
-        ...current,
-        ...patch,
-      };
-    });
-  }
+  });
 }
 
 export async function finishGame(roomCode) {
+  const db = requireDatabase();
   const code = normalizeRoomCode(roomCode);
   const now = getSyncedNow();
 
-  if (isFirebaseConfigured && database) {
-    await update(ref(database, `rooms/${code}`), {
-      status: 'finished',
-      questionReveal: true,
-      questionEndedAt: now,
-    });
-  } else {
-    mutateLocalRoom(code, (current) => {
-      if (!current) return undefined;
-      current.status = 'finished';
-      current.questionReveal = true;
-      current.questionEndedAt = now;
-      return current;
-    });
-  }
+  await update(ref(db, `rooms/${code}`), {
+    status: 'finished',
+    questionReveal: true,
+    questionEndedAt: now,
+  });
 }
 
 export async function resetToLobby(roomCode) {
+  const db = requireDatabase();
   const code = normalizeRoomCode(roomCode);
   const room = await getRoomOnce(code);
   if (!room) return;
@@ -606,7 +419,7 @@ export async function resetToLobby(roomCode) {
     };
   });
 
-  const patch = {
+  await update(ref(db, `rooms/${code}`), {
     status: 'lobby',
     currentQuestionIndex: 0,
     questionStartedAt: null,
@@ -614,78 +427,11 @@ export async function resetToLobby(roomCode) {
     questionReveal: false,
     answers: null,
     players: resetPlayers,
-  };
-
-  if (isFirebaseConfigured && database) {
-    await update(ref(database, `rooms/${code}`), patch);
-  } else {
-    mutateLocalRoom(code, (current) => {
-      if (!current) return undefined;
-      return {
-        ...current,
-        ...patch,
-        answers: {},
-      };
-    });
-  }
+  });
 }
 
 export async function deleteRoom(roomCode) {
+  const db = requireDatabase();
   const code = normalizeRoomCode(roomCode);
-  if (isFirebaseConfigured && database) {
-    await remove(ref(database, `rooms/${code}`));
-  } else {
-    mutateLocalRoom(code, () => null);
-  }
-}
-
-// ============================================================================
-// Yerel Test Modu Yardımcıları (Sadece isFirebaseConfigured === false iken)
-// ============================================================================
-const DEMO_NAMES = ['Zeynep K.', 'Kerem A.', 'Defne Y.', 'Emirhan T.', 'Ece S.', 'Mert Ç.'];
-
-export async function addDemoPlayers(roomCode) {
-  if (isFirebaseConfigured) return;
-  const code = normalizeRoomCode(roomCode);
-  const room = await getRoomOnce(code);
-  if (!room) return;
-
-  const existingNames = new Set(Object.values(room.players || {}).map((p) => p.name));
-  const toAdd = DEMO_NAMES.filter((n) => !existingNames.has(n)).slice(0, 3);
-
-  for (const name of toAdd) {
-    const botId = `bot_${Math.random().toString(36).slice(2, 10)}`;
-    await joinRoom({ roomCode: code, playerId: botId, playerName: name });
-  }
-}
-
-export function scheduleDemoBotAnswers(roomCode, questionIndex, room) {
-  if (isFirebaseConfigured || !room) return () => {};
-  const bots = Object.values(room.players || {}).filter((p) => p.id.startsWith('bot_'));
-  if (bots.length === 0) return () => {};
-
-  const question = room.questions?.[questionIndex];
-  if (!question) return () => {};
-
-  const timers = bots.map((bot) => {
-    const delayMs = 1800 + Math.floor(Math.random() * 5200);
-    return window.setTimeout(() => {
-      const pickCorrect = Math.random() < 0.68;
-      let optionIndex = Number(question.correctIndex);
-      if (!pickCorrect) {
-        const wrongs = [0, 1, 2, 3].filter((i) => i !== optionIndex);
-        optionIndex = wrongs[Math.floor(Math.random() * wrongs.length)];
-      }
-      submitAnswer({
-        roomCode,
-        questionIndex,
-        playerId: bot.id,
-        optionIndex,
-      }).catch(() => {});
-    }, delayMs);
-  });
-
-  return () => {
-    timers.forEach((id) => window.clearTimeout(id));
-  };
+  await remove(ref(db, `rooms/${code}`));
 }

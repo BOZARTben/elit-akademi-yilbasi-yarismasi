@@ -5,20 +5,16 @@ import { getDatabase } from 'firebase/database';
  * ============================================================================
  * ELİT AKADEMİ • FİREBASE REALTIME DATABASE YAPILANDIRMASI
  * ============================================================================
- * Gerçek zamanlı çoklu cihaz (telefon/bilgisayar) senkronizasyonu için
- * Firebase Console (https://console.firebase.google.com) üzerinden
- * oluşturduğunuz projenin bilgilerini aşağıdaki alanlara yapıştırın VEYA
- * Cloudflare > Workers & Pages > Settings > Build > Variables bölümüne
- * `VITE_FIREBASE_*` değişkenlerini ekleyin.
+ * Uygulamadaki TÜM veriler (odalar, katılımcılar, sorular, cevaplar, skorlar,
+ * geri sayım zamanlayıcısı ve podyum) doğrudan Firebase Realtime Database
+ * (`rooms/{roomCode}`) üzerinde tutulur ve anlık senkronize edilir.
  *
- * 1) Firebase Console > Build > Realtime Database > "Create Database"
- * 2) Project Settings > Your Apps > Web App (</>) > SDK setup & configuration
- * 3) Özellikle `databaseURL` alanının eksiksiz olduğundan emin olun.
- *    (Örn: "https://proje-adi-default-rtdb.europe-west1.firebasedatabase.app")
- *
- * NOT: Aşağıdaki yer tutucu değerler doldurulmadan da uygulamayı hemen
- * test edebilirsiniz. Yapılandırma girilene kadar uygulama aynı tarayıcıdaki
- * sekmeler arasında çalışan "Yerel Test Modu"nda otomatik olarak açılır.
+ * Kurulum (iki yoldan birini seçin):
+ * A) Cloudflare Dashboard > Workers & Pages > Settings > Build > Variables
+ *    bölümüne aşağıdaki `VITE_FIREBASE_*` değişkenlerini ekleyin ve yeniden
+ *    deploy edin. (Önerilen)
+ * B) Veya Firebase Console > Project Settings > Web App (</>) içindeki
+ *    değerleri doğrudan aşağıdaki alanlara yapıştırın.
  */
 function cleanEnvValue(value, fallback) {
   if (typeof value !== 'string') return fallback;
@@ -57,20 +53,27 @@ export const firebaseConfig = {
   appId: cleanEnvValue(import.meta.env.VITE_FIREBASE_APP_ID, 'BURAYA_APP_ID_YAZIN'),
 };
 
-const hasApiKey = Boolean(
-  firebaseConfig.apiKey && !firebaseConfig.apiKey.startsWith('BURAYA_')
-);
-const hasDatabaseUrl = Boolean(
-  firebaseConfig.databaseURL &&
-    !firebaseConfig.databaseURL.startsWith('BURAYA_') &&
-    firebaseConfig.databaseURL.startsWith('https://')
-);
+export const firebaseMissingFields = [];
+
+if (!firebaseConfig.apiKey || firebaseConfig.apiKey.startsWith('BURAYA_')) {
+  firebaseMissingFields.push('VITE_FIREBASE_API_KEY');
+}
+if (
+  !firebaseConfig.databaseURL ||
+  firebaseConfig.databaseURL.startsWith('BURAYA_') ||
+  !firebaseConfig.databaseURL.startsWith('https://')
+) {
+  firebaseMissingFields.push('VITE_FIREBASE_DATABASE_URL');
+}
+if (!firebaseConfig.projectId || firebaseConfig.projectId.startsWith('BURAYA_')) {
+  firebaseMissingFields.push('VITE_FIREBASE_PROJECT_ID');
+}
 
 let app = null;
 let database = null;
 let firebaseInitError = null;
 
-if (hasApiKey && hasDatabaseUrl) {
+if (firebaseMissingFields.length === 0) {
   try {
     app = initializeApp(firebaseConfig);
     database = getDatabase(app, firebaseConfig.databaseURL);
@@ -80,8 +83,5 @@ if (hasApiKey && hasDatabaseUrl) {
   }
 }
 
-/**
- * Gerçek Firebase bağlantısının aktif olup olmadığını belirtir.
- */
 export const isFirebaseConfigured = Boolean(app && database);
 export { app, database, firebaseInitError };
