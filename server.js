@@ -20,7 +20,9 @@ const MIME_TYPES = {
 };
 
 const PORT = Number(process.env.PORT) || 8080;
-const HOST = process.env.K_SERVICE ? '0.0.0.0' : '127.0.0.1';
+const HOST =
+  process.env.HOST ||
+  (process.env.K_SERVICE || process.env.RENDER || process.env.CI ? '0.0.0.0' : '127.0.0.1');
 
 const server = http.createServer((req, res) => {
   const urlPath = (req.url || '/').split('?')[0];

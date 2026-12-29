@@ -12,6 +12,25 @@ Kahoot mantığında çalışan, mobil öncelikli (mobile-first), gerçek zamanl
 - **20 Hazır Soru + Özel Soru Editörü**: Tarih, coğrafya, bilim & teknoloji, kültür & sanat, spor ve yılbaşı kültürünü kapsayan 20 gömülü soru; ayrıca lobideki **Özel Soru Ekle** sekmesinden dershaneye veya hocalara özel sorular ekleme, düzenleme, sıralama ve silme.
 - **Kurucu Kontrolleri & Podyum**: Oyuncu çıkarma (Kick), otomatik cevap açılma, şık dağılım yüzdeleri, İlk 5 / İlk 10 canlı sıralama ve Yılbaşı konfetili (`canvas-confetti`) 1., 2., 3. podyumu.
 
+## Render Üzerinde Yayınlama (Önerilen)
+
+Depoda hazır [render.yaml](render.yaml) (Static Site, ücretsiz ve uyku moduna girmez) dosyası bulunur.
+
+### Seçenek 1: Blueprint ile Tek Tıkta Kurulum (`render.yaml`)
+1. [Render Dashboard](https://dashboard.render.com) → **New + → Blueprint** seçin ve `BOZARTben/elit-akademi-yilbasi-yarismasi` reposunu bağlayın.
+2. Render otomatik olarak `render.yaml` dosyasını okuyacak ve **7 `VITE_FIREBASE_*` değişkenini** soracaktır.
+3. Değerleri girip **Apply** dediğinizde site otomatik derlenir ve `https://elit-akademi-yilbasi-yarismasi.onrender.com` adresinde yayına alınır.
+
+### Seçenek 2: Manuel Static Site
+1. **New + → Static Site** → GitHub reposunu seçin.
+2. Ayarlar:
+   - **Build Command**: `npm install && npm run build`
+   - **Publish Directory**: `dist`
+3. **Environment** sekmesinden [.env.example](.env.example) içindeki `VITE_FIREBASE_*` değişkenlerini ekleyin.
+4. **Redirects / Rewrites** sekmesine `Source: /*` → `Destination: /index.html` (`Action: Rewrite`) kuralını ekleyin.
+
+*(Web Service olarak kurmak isterseniz `server.js` Render'da otomatik olarak `0.0.0.0:$PORT` üzerinde dinler: Build `npm install && npm run build`, Start `npm start`.)*
+
 ## Cloudflare Üzerinde Yayınlama
 
 Proje hem **Cloudflare Workers (Static Assets)** hem de **Cloudflare Pages** ile doğrudan çalışacak şekilde yapılandırılmıştır (`wrangler.jsonc` + `public/_headers`).
